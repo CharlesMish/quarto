@@ -60,7 +60,7 @@ input[type="range"] { width: 100%; min-width: 0; height: 44px; margin: 0; accent
 #autoBtn:hover { background: #f2bd6e; }
 .palette-control, .speed-control { min-width: 0; }
 .palette-control select, .speed-control select { width: 100%; height: 100%; padding-inline: 8px; }
-.group-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; padding-top: 8px; }
+.group-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; padding-top: 6px; margin-top: 8px; border-top: 1px solid var(--line); }
 .group-tabs button { border-color: transparent; background: transparent; color: var(--muted); }
 .group-tabs button:hover { color: var(--ink); background: #203138; }
 .group-tabs button[aria-expanded="true"] { color: var(--cyan); background: #203138; }
