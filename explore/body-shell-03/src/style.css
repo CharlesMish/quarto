@@ -172,3 +172,7 @@ input[type="range"] { width: 100%; min-width: 0; height: 44px; margin: 0; accent
   .control-deck { padding-block: 4px; bottom: 6px; }
   .group-tabs { padding-top: 2px; }
 }
+
+/* Deck hierarchy: PLAY stays filled, BODY keeps its toggle fill; the secondary actions drop to quiet outlines. */
+#reverseBtn:not([aria-pressed="true"]):not(.active), #fitBtn, #tourBtn[aria-expanded="false"] { background: transparent; color: var(--muted); }
+#reverseBtn:not([aria-pressed="true"]):not(.active):hover, #fitBtn:hover, #tourBtn[aria-expanded="false"]:hover { color: var(--ink); background: #203138; }
