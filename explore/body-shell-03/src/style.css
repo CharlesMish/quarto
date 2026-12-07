@@ -172,3 +172,17 @@ input[type="range"] { width: 100%; min-width: 0; height: 44px; margin: 0; accent
   .control-deck { padding-block: 4px; bottom: 6px; }
   .group-tabs { padding-top: 2px; }
 }
+
+/* End stops: a short hairline just outside each end of the SPREAD → DRIVE track marks the two rest states. */
+.machine-slider .end-label { position: relative; }
+.machine-slider .end-label:first-child::after,
+.machine-slider .end-label:last-child::before {
+  content: ""; position: absolute; top: 50%; width: 1px; height: 14px; transform: translateY(-50%);
+  background: var(--muted); opacity: .7; pointer-events: none;
+}
+.machine-slider .end-label:first-child::after { right: -7px; }
+.machine-slider .end-label:last-child::before { left: -7px; }
+@media (max-width: 640px) {
+  .machine-slider .end-label:first-child::after { right: -4px; }
+  .machine-slider .end-label:last-child::before { left: -4px; }
+}
