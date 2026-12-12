@@ -61,7 +61,7 @@ function appearance(role: SourceRole, diffuseScale: number, emissionScale: numbe
  * StandardMaterial response is authored for this viewer, not Godot photometry.
  * No geometry, visibility, authority role, registration or readiness is changed.
  */
-export function createPresentationPalette(scene: Scene): PresentationPalette {
+export function createPresentationPalette(scene: Scene, finish?: (material: StandardMaterial, role: MaterialRole) => void): PresentationPalette {
   const appearances: Record<MaterialRole, Appearance> = {
     structure: appearance("structure", 1, 0.6, 0.14),
     shell: appearance("shell", 1.03, 0.55, 0.16),
@@ -106,6 +106,7 @@ export function createPresentationPalette(scene: Scene): PresentationPalette {
       variant.diffuseColor.copyFrom(style.diffuse);
       variant.emissiveColor.copyFrom(style.emissive);
       style.diffuse.scaleToRef(style.specular, variant.specularColor);
+      finish?.(variant, role);
       variants.set(key, variant);
       if (role === "core" || role === "receiver") animated.push({ material: variant, role });
     }

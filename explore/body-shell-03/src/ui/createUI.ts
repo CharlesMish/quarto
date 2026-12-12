@@ -13,6 +13,8 @@ export interface UIActions {
   reverseAutomatic(): void;
   setCamera(preset: string): void;
   resetCamera(): void;
+  setChase(enabled: boolean): void;
+  holdFold(held: boolean): void;
   fitCamera(): void;
   setPalette(value: "hush-basin" | "accepted"): void;
   setPlayback(value: PlaybackProfile): void;
@@ -31,6 +33,7 @@ export interface PresentationUI {
   setFrontT(value: number, automatic: boolean): void;
   setTransform(value: number, automatic: boolean): void;
   setInspectMode(enabled: boolean): void;
+  setChase(enabled: boolean, held: boolean): void;
   showInspection(row: DirectorInspectionRow | null): void;
   setPresentation(state: {
     palette: "hush-basin" | "accepted";
@@ -62,18 +65,31 @@ const GROUPS = [
 export function createUI(root: HTMLElement, actions: UIActions): PresentationUI {
   root.innerHTML = `
     <header class="topbar">
-      <div class="identity"><div class="title">QUARTO</div><div class="subtitle">Four folios · one inspectable transformation</div></div>
+      <div class="identity">
+        <svg class="monogram" viewBox="0 0 40 38" aria-hidden="true">
+          <path d="M2 4 17 9 17 19 2 13ZM38 4 23 9 23 19 38 13Z" />
+          <path d="M6 20 17 24 17 34 6 29ZM34 20 23 24 23 34 34 29Z" opacity=".65" />
+        </svg>
+        <div><div class="title">QUARTO</div><div class="subtitle">Four folios · one transformation</div></div>
+      </div>
+      <div class="sightlines">
+        <button id="chaseBtn" aria-pressed="false" title="Watch the fold from behind Quarto">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6v12l9-4V10L3 6Zm18 0v12l-9-4V10l9-4ZM12 4v2m0 12v2" /></svg>
+          <span>Chase view</span>
+        </button>
+        <button id="holdBtn" aria-pressed="false" title="Hold to fold at Game speed. Release to spread." hidden>Hold to fold <kbd>Shift</kbd></button>
+      </div>
       <div class="state-readout"><div id="stateName" class="state-name">SPREAD</div><div id="stateValue" class="state-value">MACHINE 0.000 · MODE MACHINE</div></div>
     </header>
     <section class="control-deck" aria-label="Transformation controls">
       <div class="slider-row machine-slider">
-        <span class="end-label">SPREAD</span>
+        <span class="end-label">SPREAD<small>13.32 m</small></span>
         <label class="sr-only" for="machineSlider">Machine transformation</label>
         <input id="machineSlider" type="range" min="0" max="1" value="0" step="0.001" />
-        <span class="end-label">DRIVE</span>
+        <span class="end-label">DRIVE<small>4.60 m</small></span>
       </div>
       <div class="primary-actions">
-        <button id="autoBtn">PLAY ▶</button><button id="reverseBtn" title="Reverse transformation direction">REVERSE ↶</button>
+        <button id="autoBtn">PLAY</button><button id="reverseBtn" title="Reverse transformation direction">REVERSE</button>
         <button id="bodyConceptBtn" class="active" aria-pressed="true">BODY ON</button>
         <label class="palette-control" for="paletteSelect"><span class="sr-only">Color palette</span><select id="paletteSelect"><option value="hush-basin">Hush Basin</option><option value="accepted">Accepted palette</option></select></label>
         <label class="speed-control" for="speedSelect"><span class="sr-only">Playback speed</span><select id="speedSelect" title="Playback speed"><option value="inspect">Inspect</option><option value="show">Show</option><option value="game">Game</option></select></label>
@@ -114,6 +130,7 @@ export function createUI(root: HTMLElement, actions: UIActions): PresentationUI 
       <label class="preview-label" for="frontSlider">Front folios · preview</label><input id="frontSlider" type="range" min="0" max="1" value="0" step="0.001" />
       <label class="preview-label" for="slider">Rear folios · preview</label><input id="slider" type="range" min="0" max="1" value="0" step="0.001" />`;
     return `<p class="panel-note">Orbit by dragging, pan with a right-drag and zoom with the wheel. Use FIT to frame the whole machine. Show is the default playback speed (about four seconds). Choose Inspect for slower study or Game for a quick transformation.</p>
+      <p>Chase view frames both configurations from behind. Hold Shift or press and hold the fold button to try the change at Game speed. Release to spread. The stripes distinguish the folding outer leaves from the marked inner edges.</p>
       <p class="help">SPACE play/pause · R reset camera · D debug · S section · B body · 1–9 machine poses · ESC close a panel</p>
       <h3>Presentation and provenance</h3><p>BODY ON combines the solid ${BODY_CONCEPT_INFO.surfaceRevision} surfaces with ${BODY_CONCEPT_INFO.stationRevision} receiving shoulders. BODY SECTION opens one side; PROP SECTION ghosts the aft shell for inspection. BODY OFF exposes the frozen inspectable mechanism. Both color palettes use the same repaired shell.</p>
       <p class="eyebrow">${BODY_CONCEPT_INFO.conceptId} / ${BODY_CONCEPT_INFO.status}</p><p class="provenance">SOURCE ${MT1_BUILD_INFO.candidateId} · ARCHIVE ${MT1_BUILD_INFO.candidateSha256.slice(0, 12)}… · ${BODY_CONCEPT_INFO.scope}</p>
@@ -128,6 +145,8 @@ export function createUI(root: HTMLElement, actions: UIActions): PresentationUI 
   const stateValue = element("#stateValue");
   const autoBtn = element<HTMLButtonElement>("#autoBtn");
   const reverseBtn = element<HTMLButtonElement>("#reverseBtn");
+  const chaseBtn = element<HTMLButtonElement>("#chaseBtn");
+  const holdBtn = element<HTMLButtonElement>("#holdBtn");
   const debugBtn = element<HTMLButtonElement>("#debugBtn");
   const inspectPickBtn = element<HTMLButtonElement>("#inspectPickBtn");
   const inspectPanel = element("#inspectPanel");
@@ -213,6 +232,44 @@ export function createUI(root: HTMLElement, actions: UIActions): PresentationUI 
   const closeDebug = (): void => {
     if (!debugCard.hidden) setDebug(actions.toggleDebug());
   };
+  click("#chaseBtn", () => {
+    setOpenPanel(null);
+    actions.setChase(holdBtn.hidden);
+  });
+  // Capture keeps the release paired even when a touch slides off the button.
+  // A separate source token prevents a stray keyup ending a pointer hold.
+  let source: number | string | null = null;
+  const press = (id: number | string): void => {
+    if (holdBtn.hidden || source !== null) return;
+    source = id;
+    actions.holdFold(true);
+  };
+  const release = (id: number | string | null): void => {
+    if (source === null || source !== id) return;
+    source = null;
+    actions.holdFold(false);
+  };
+  holdBtn.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || source !== null) return;
+    holdBtn.setPointerCapture(event.pointerId);
+    press(event.pointerId);
+  });
+  for (const event of ["pointerup", "lostpointercapture", "pointercancel"] as const) {
+    holdBtn.addEventListener(event, (e) => release(e.pointerId));
+  }
+  holdBtn.addEventListener("contextmenu", (event) => event.preventDefault());
+  window.addEventListener("keydown", (event) => {
+    if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || holdBtn.hidden) return;
+    if (event.key === "Shift" && !(event.target instanceof Element && event.target.closest("input, select, textarea, [contenteditable]"))) {
+      press(event.code);
+    } else if (event.target === holdBtn && (event.code === "Space" || event.code === "Enter")) {
+      event.preventDefault();
+      press(event.code);
+    }
+  });
+  window.addEventListener("keyup", event => release(event.code));
+  window.addEventListener("blur", () => release(source));
+  document.addEventListener("visibilitychange", () => { if (document.hidden) release(source); });
   click("#autoBtn", () => actions.toggleAutomatic());
   click("#reverseBtn", () => actions.reverseAutomatic());
   click("#fitBtn", () => actions.fitCamera());
@@ -272,6 +329,7 @@ export function createUI(root: HTMLElement, actions: UIActions): PresentationUI 
       else if (!inspectCard.hidden) { closeInspect(); element('[data-panel="inspection"]').focus(); }
       else if (!debugCard.hidden) { closeDebug(); element('[data-panel="diagnostics"]').focus(); }
       else if (tourStep !== null) { actions.setTourStep(null); tourBtn.focus(); }
+      else if (!holdBtn.hidden) { actions.setChase(false); chaseBtn.focus(); }
       else return;
       event.preventDefault();
       return;
@@ -320,13 +378,22 @@ export function createUI(root: HTMLElement, actions: UIActions): PresentationUI 
       const phaseLabel = preview ? nextMode : machinePhase(value);
       setText(stateName, phaseLabel.replaceAll("_", " "));
       if (stateName.classList.contains("preview-state") !== preview) stateName.classList.toggle("preview-state", preview);
-      setText(stateValue, `MACHINE ${value.toFixed(3)} · MODE ${nextMode}`);
-      setText(autoBtn, automatic ? "PAUSE ■" : "PLAY ▶");
+      setText(stateValue, preview ? `MODE ${nextMode}` : `POSE  ${value.toFixed(3)}`);
+      machineSlider.style.setProperty("--progress", `${value * 100}%`);
+      autoBtn.classList.toggle("playing", automatic);
+      setText(autoBtn, automatic ? "PAUSE" : "PLAY");
       for (const button of machineButtons) setPressed(button, Math.abs(Number(button.dataset.machine) - value) < 0.005);
     },
     setFrontT(value) { setSlider(frontSlider, value); },
     setTransform(value) { setSlider(rearSlider, value); },
     setInspectMode,
+    setChase(enabled, held) {
+      holdBtn.hidden = !enabled;
+      if (!held) source = null;
+      setPressed(holdBtn, held);
+      setPressed(chaseBtn, enabled);
+      setText(element("#chaseBtn span"), enabled ? "Exit chase" : "Chase view");
+    },
     setViewState(state) {
       setDebug(state.debug);
       setPressed(bodyConceptBtn, state.body);
@@ -339,7 +406,8 @@ export function createUI(root: HTMLElement, actions: UIActions): PresentationUI 
     setPresentation(state) {
       if (paletteSelect.value !== state.palette) paletteSelect.value = state.palette;
       if (speedSelect.value !== state.playback) speedSelect.value = state.playback;
-      setText(autoBtn, state.automatic ? "PAUSE ■" : "PLAY ▶");
+      autoBtn.classList.toggle("playing", state.automatic);
+      setText(autoBtn, state.automatic ? "PAUSE" : "PLAY");
       setPressed(reverseBtn, state.direction < 0);
       const directionTitle = state.direction < 0 ? "Direction: toward SPREAD; reverse toward DRIVE" : "Direction: toward DRIVE; reverse toward SPREAD";
       if (reverseBtn.title !== directionTitle) reverseBtn.title = directionTitle;
