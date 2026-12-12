@@ -5,9 +5,12 @@ Notable changes to Quarto are recorded here. The format follows [Keep a Changelo
 ## [Unreleased]
 
 ### Added
+- Chase view and a momentary fold control for comparing SPREAD and DRIVE at Game speed.
+- Reversible Hush Basin markings on the folios and shell, with a graduated stage and endpoint widths.
 - Charter (`docs/CHARTER.md`), MIT license, and this changelog.
 
 ### Changed
+- The viewer skips settled frames and reuses the shadow map while orbiting. Software rendering uses a single tiled floor by default. Use `?lighting=flat` for the historical view.
 - README updated for visitors, with current setup instructions, model limits, and a pinned viewer screenshot.
 
 ## [0.1.0] - 2026-09-27
@@ -25,6 +28,7 @@ This entry covers `9321de4` through `88b1070`.
 - Faster interactive posing, lighting tiers, and Inspect/Show/Game playback speeds (#8, `88b1070`).
 
 ### Changed
+- The viewer skips settled frames and reuses the shadow map while orbiting. Software rendering uses a single tiled floor by default. Use `?lighting=flat` for the historical view.
 - README rewritten for visitors (#6, `e5e0556`).
 
 ### Fixed

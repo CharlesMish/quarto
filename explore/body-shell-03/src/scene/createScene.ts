@@ -42,6 +42,8 @@ import { describeDirectorMesh, renderRow } from "./directorInspection";
 import { createH1Presentation } from "./h1Presentation";
 import { createBodyShellConcept } from "./bodyShellConcept";
 import { runBodyShellFit } from "../verify/bodyShellFit";
+import { renderOnChange } from "../presentation/renderOnChange";
+import { finishPalette, finishStage } from "../presentation/surfaceFinish";
 import { createPresentationPalette } from "../presentation/palette";
 import { fitVisibleVehicle } from "../presentation/fitCamera";
 import { TOUR_STOPS, type PresentationPalette, type PresentationState } from "../presentation/viewerState";
@@ -56,6 +58,7 @@ export interface App {
 
 const CAMERAS: Record<string, { alpha: number; beta: number; radius: number; target: [number, number, number] }> = {
   body: { alpha: 0.78, beta: 1.14, radius: 16.8, target: [0, 1.05, 0.1] },
+  chase: { alpha: -Math.PI / 2, beta: 1.12, radius: 14, target: [0, 0.74, -1.95] },
   driveBody: { alpha: 0.98, beta: 1.18, radius: 15.2, target: [0, 1.15, -0.6] },
   three: { alpha: 0.7, beta: 1.12, radius: 16, target: [-1.3, 1.5, 0.4] },
   top: { alpha: -Math.PI / 2, beta: 0.18, radius: 22, target: [0, 0.2, 0] },
@@ -128,7 +131,13 @@ export function createApp(canvas: HTMLCanvasElement): App {
   const rig = createS5Machine(scene, mats);
   const h1 = createH1Presentation(scene, rig, mats);
   const bodyConcept = createBodyShellConcept(scene);
-  const palette = createPresentationPalette(scene);
+  const withFinish = engine.webGLVersion >= 2 && lightingTier !== "flat";
+  const finishActive = () => bodyConcept.isEnabled() && !studyViewActive();
+  const palette = createPresentationPalette(scene, withFinish
+    ? (material, role) => finishPalette(material, role, finishActive)
+    : undefined);
+  if (withFinish && floor.material === null) throw new Error("Missing presentation floor");
+  if (withFinish) finishStage(floor.material as typeof mats.floor, () => finishActive() && palette.getPalette() === "hush-basin");
   const solidsByNode = new Map(rig.solids.map((solid) => [solid.node, solid]));
   const datumsByNode = new Map(rig.datums.map((datum) => [datum.node, datum]));
   const presentationNames = new Set([...h1.presentationMeshes, ...bodyConcept.meshes]);
@@ -153,11 +162,20 @@ export function createApp(canvas: HTMLCanvasElement): App {
   let lockFocusOn = false;
   let tourStep: number | null = null;
   let followFit = true;
+  let chase = false;
+  let held = false;
+  let quickReturn = false;
   let ui: ReturnType<typeof createUI>;
   let debug: ReturnType<typeof createDebugView>;
 
+  const requestFrame = renderOnChange(scene, camera, () => automatic);
+  const invalidate = (): void => {
+    lighting.invalidateShadows?.();
+    requestFrame();
+  };
   const presentationState = (): PresentationState => ({ palette: palette.getPalette(), tourStep, automatic, direction, playback });
   const syncPresentation = (): void => {
+    invalidate();
     ui.setPresentation(presentationState());
     ui.setViewState({
       debug: debugOn, body: bodyConcept.isEnabled(), bodySection: bodyConcept.isSection(),
@@ -169,7 +187,34 @@ export function createApp(canvas: HTMLCanvasElement): App {
     tourStep = null;
     syncPresentation();
   };
+  // Only the press/release gesture borrows the Game clock. A later explicit
+  // command supersedes it, including the corresponding delayed keyup.
+  const stopHold = (): void => {
+    if (!held && !quickReturn) return;
+    held = quickReturn = false;
+    ui.setChase(chase, false);
+    clock = null;
+  };
+  const frameChase = (): void => {
+    applyCamera("chase", camera);
+    // Keep both endpoints in shot at a fixed distance. Framing the folded
+    // pose separately would cancel out the apparent contraction.
+    const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
+    camera.radius = Math.max(13.4, 4.5 + 7.45 / (Math.tan(camera.fov / 2) * aspect));
+    camera.upperRadiusLimit = Math.max(42, camera.radius);
+  };
+  const leaveChase = (): void => {
+    if (!chase) return;
+    if (held || quickReturn) {
+      stopHold();
+      automatic = false;
+      syncPresentation();
+    }
+    chase = false;
+    ui.setChase(false, false);
+  };
   const preparePoseCommand = (): void => {
+    stopHold();
     ui.cancelPendingInput();
     automatic = false;
     leaveTour();
@@ -182,9 +227,11 @@ export function createApp(canvas: HTMLCanvasElement): App {
     ui.cancelPendingInput();
     leaveTour();
     followFit = true;
-    fitCurrent();
+    if (chase) frameChase();
+    else fitCurrent();
   };
   const setCamera = (preset: string): void => {
+    leaveChase();
     ui.cancelPendingInput();
     leaveTour();
     followFit = false;
@@ -317,6 +364,7 @@ export function createApp(canvas: HTMLCanvasElement): App {
   };
 
   const reverseAutomatic = (): void => {
+    stopHold();
     ui.cancelPendingInput();
     leaveTour();
     direction = machineT <= 0 ? 1 : machineT >= 1 ? -1 : -direction;
@@ -328,6 +376,7 @@ export function createApp(canvas: HTMLCanvasElement): App {
   const setPlayback = (value: PlaybackProfile): void => {
     if (!PLAYBACK_PROFILES.includes(value)) throw new RangeError("Unknown playback profile");
     ui.cancelPendingInput();
+    stopHold();
     // A running clock is rebuilt from the current pose on the next frame.
     playback = value;
     syncPresentation();
@@ -338,6 +387,7 @@ export function createApp(canvas: HTMLCanvasElement): App {
     ui.cancelPendingInput();
     if (value === null) { leaveTour(); return; }
     automatic = false;
+    leaveChase();
     tourStep = value;
     const stop = TOUR_STOPS[value];
     applyCanonicalPose(stop.t);
@@ -361,7 +411,31 @@ export function createApp(canvas: HTMLCanvasElement): App {
       automatic = false;
       setFrontT(value);
     },
+    setChase(enabled) {
+      ui.cancelPendingInput();
+      leaveTour();
+      if (enabled) {
+        chase = true;
+        ui.setChase(true, false);
+      } else {
+        leaveChase();
+        applyCamera("body", camera);
+      }
+      fitCamera();
+    },
+    holdFold(on) {
+      if (!chase || held === on) return;
+      ui.cancelPendingInput();
+      held = on;
+      quickReturn = !on && machineT > 0;
+      direction = on ? 1 : -1;
+      automatic = on ? machineT < 1 : machineT > 0;
+      clock = null;
+      ui.setChase(chase, held);
+      applyCanonicalPose(machineT);
+    },
     toggleAutomatic() {
+      stopHold();
       ui.cancelPendingInput();
       leaveTour();
       automatic = !automatic;
@@ -379,17 +453,20 @@ export function createApp(canvas: HTMLCanvasElement): App {
       setCamera("body");
     },
     toggleDebug() {
+      invalidate();
       debugOn = !debugOn;
       debug.setEnabled(debugOn);
       refreshDebug(true);
       return debugOn;
     },
     toggleSection() {
+      invalidate();
       sectionOn = !sectionOn;
       debug.setSection(sectionOn);
       return sectionOn;
     },
     togglePropSection() {
+      invalidate();
       propSectionOn = !propSectionOn;
       for (const m of scene.meshes) {
         if (m.name.startsWith("S5_CAN_")) m.visibility = propSectionOn ? 0.08 : 1;
@@ -404,14 +481,17 @@ export function createApp(canvas: HTMLCanvasElement): App {
       return inspectPickOn;
     },
     toggleLockFocus() {
+      invalidate();
       setLockFocus(!lockFocusOn);
       return lockFocusOn;
     },
     toggleBodyConcept() {
+      invalidate();
       bodyConcept.setEnabled(!bodyConcept.isEnabled());
       return bodyConcept.isEnabled();
     },
     toggleBodySection() {
+      invalidate();
       bodyConcept.setSection(!bodyConcept.isSection());
       return bodyConcept.isSection();
     },
@@ -453,11 +533,13 @@ export function createApp(canvas: HTMLCanvasElement): App {
     const dt = Math.min(engine.getDeltaTime() / 1000, 0.05);
     const heading = direction < 0 ? -1 : 1;
     // Any outside pose change, reverse or speed change restarts from here.
-    if (!clock || clock.direction !== heading || clock.profile !== playback || clockPose !== machineT) {
-      clock = createPlaybackClock(playback, machineT, heading, { reducedMotion: reducedMotion?.matches === true });
+    const rate = held || quickReturn ? "game" : playback;
+    if (!clock || clock.direction !== heading || clock.profile !== rate || clockPose !== machineT) {
+      clock = createPlaybackClock(rate, machineT, heading, { reducedMotion: reducedMotion?.matches === true });
     }
     const sample = clock.step(dt);
     if (sample.done) {
+      quickReturn = false;
       automatic = false;
       clock = null;
     }
@@ -465,12 +547,12 @@ export function createApp(canvas: HTMLCanvasElement): App {
     clockPose = machineT;
   });
 
-  engine.runRenderLoop(() => {
-    scene.render();
-  });
   const resizeObserver = new ResizeObserver(() => {
     engine.resize();
-    if (followFit) fitCurrent();
+    if (followFit) {
+      if (chase) frameChase();
+      else fitCurrent();
+    }
   });
   resizeObserver.observe(canvas);
   scene.onDisposeObservable.add(() => { resizeObserver.disconnect(); palette.dispose(); lighting.dispose(); });
@@ -558,7 +640,7 @@ export function createApp(canvas: HTMLCanvasElement): App {
     getAppliedDriveT: () => rig.lastDriveT(),
     getAuthorityMode: () => rig.authorityMode(),
     setReadinessOverride: (value) => rig.setReadinessOverride(value),
-    applyDrive: (driveT) => rig.applyDrive(driveT),
+    applyDrive: (driveT) => { invalidate(); return rig.applyDrive(driveT); },
     getStages: () => rig.evaluate(transformT),
     getFrontStages: () => rig.evaluateFront(frontT),
     getParams: () => P,
@@ -579,8 +661,8 @@ export function createApp(canvas: HTMLCanvasElement): App {
     invalidateS5PathCertificate: () => invalidatePathCertificate(rig),
     getDriveThrustReady: () => rig.lastDriveThrustReady(),
     evaluateS5Handover: () => evaluateS5Handover(rig),
-    applyMachineRaw: (value: number) => rig.applyMachine(value),
-    applyS5Override: (value) => rig.applyS5Override(value),
+    applyMachineRaw: (value: number) => { invalidate(); return rig.applyMachine(value); },
+    applyS5Override: (value) => { invalidate(); return rig.applyS5Override(value); },
     getS5Override: () => rig.getS5Override(),
     probeLockEscape: (engaged) => rig.probeLockEscape(engaged),
     setPropSection: (on: boolean) => {

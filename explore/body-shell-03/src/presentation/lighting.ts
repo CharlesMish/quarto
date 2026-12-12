@@ -39,16 +39,15 @@ import "@babylonjs/core/Shaders/pass.fragment";
  *
  * - studio: soft PCF sun shadows, screen-space ambient occlusion, rim light.
  * - lite:   sun shadows and rim light, no ambient occlusion (phones, WebGL1).
- * - flat:   the original viewer lighting and box-line grid. Used on software
- *           renderers, and on request (`?lighting=flat`) for comparison and
- *           for reproducing historical evidence. `?lighting=studio|lite`
- *           forces a tier.
+ * - gallery: single floor draw, no shadow map or AO (software renderers).
+ * - flat:   the original viewer lighting and box-line grid for comparison
+ *           and historical evidence (`?lighting=flat`).
  *
  * Study views (diagnostics, sections, lock focus, prop ghost) always fall
  * back to flat lighting so diagnostic colors and ghosted parts read exactly
  * as they did before.
  */
-export type LightingTier = "studio" | "lite" | "flat";
+export type LightingTier = "studio" | "lite" | "flat" | "gallery";
 
 export interface LightingState {
   tier: LightingTier;
@@ -59,6 +58,7 @@ export interface LightingState {
 
 export interface PresentationLighting {
   readonly floor: Mesh;
+  invalidateShadows?(): void;
   setStudyView(on: boolean): void;
   getState(): LightingState;
   dispose(): void;
@@ -80,12 +80,11 @@ const FLOOR_SIZE = 120; // metres; even so 1 m tiles land on integer coordinates
 
 export function chooseLightingTier(engine: Engine): LightingTier {
   const requested = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("lighting");
-  if (requested === "studio" || requested === "lite" || requested === "flat") return requested;
-  // Software rasterizers (SwiftShader, llvmpipe, WARP) have no GPU to spend:
-  // keep the original lighting there. This also keeps headless test and
-  // evidence runs on the historical look unless a tier is requested.
+  if (requested === "studio" || requested === "lite" || requested === "flat" || requested === "gallery") return requested;
+  // Software rendering benefits most from the single-tile grid and no
+  // full-scene shadow or ambient-occlusion passes.
   const renderer = engine.getGlInfo?.().renderer ?? "";
-  if (/swiftshader|llvmpipe|softpipe|microsoft basic render|warp/i.test(renderer)) return "flat";
+  if (/swiftshader|llvmpipe|softpipe|microsoft basic render|warp/i.test(renderer)) return "gallery";
   if (engine.webGLVersion < 2 || !SSAO2RenderingPipeline.IsSupported) return "lite";
   const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
   const narrow = typeof screen !== "undefined" && Math.min(screen.width, screen.height) < 700;
@@ -125,6 +124,18 @@ export function createPresentationLighting(options: LightingOptions): Presentati
     scene.fogEnd = camera.radius + 46;
   });
 
+  if (tier === "gallery") {
+    return {
+      floor,
+      setStudyView: () => undefined,
+      getState: () => ({ tier, studyView: false, shadows: false, ambientOcclusion: false }),
+      dispose() {
+        scene.onNewMeshAddedObservable.remove(onNewMesh);
+        scene.onBeforeRenderObservable.remove(followFog);
+      },
+    };
+  }
+
   // Sun shadows. The sun keeps its original direction and intensity.
   const webgl2 = engine.webGLVersion >= 2;
   const shadows = new ShadowGenerator(tier === "studio" ? 2048 : 1024, sun);
@@ -134,6 +145,10 @@ export function createPresentationLighting(options: LightingOptions): Presentati
   } else {
     shadows.usePoissonSampling = true;
   }
+  // This directional light and the light-space bounds of the casters
+  // are independent of the orbit. Reuse the map during camera-only motion.
+  const map = shadows.getShadowMap();
+  if (map) map.refreshRate = 0;
   shadows.bias = 0.0015;
   shadows.normalBias = 0.012;
   sun.autoCalcShadowZBounds = true;
@@ -186,9 +201,11 @@ export function createPresentationLighting(options: LightingOptions): Presentati
 
   return {
     floor,
+    invalidateShadows: () => map?.resetRefreshCounter(),
     setStudyView(on: boolean) {
       if (studyView === on) return;
       studyView = on;
+      map?.resetRefreshCounter();
       apply();
     },
     getState: () => ({ tier, studyView, shadows: !studyView, ambientOcclusion: Boolean(ssao) && !studyView }),
