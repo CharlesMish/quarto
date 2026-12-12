@@ -580,3 +580,89 @@ test("presentation lighting yields to flat lighting in study views", async ({ pa
   expect(await page.evaluate(() => window.__MT1!.getInspectionState())).toEqual(before);
   expect(errors).toEqual([]);
 });
+
+test("chase keeps the whole machine in shot and momentary controls respect explicit commands", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+  await ready(page);
+  const apiState = () => page.evaluate(() => window.__MT1!.getInspectionState());
+  const initial = await apiState();
+  await page.locator("#speedSelect").selectOption("inspect");
+  await page.locator("#chaseBtn").click();
+  const hold = page.locator("#holdBtn");
+  await expect(hold).toBeVisible();
+  expect(await apiState()).toEqual(initial);
+  for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await renderFrame(page);
+    const spread = await cameraObservation(page);
+    await page.keyboard.down("Shift");
+    await expect.poll(() => pose(page)).toBe(1);
+    const drive = await cameraObservation(page);
+    expect(drive.radius).toBe(spread.radius);
+    for (const view of [spread, drive]) {
+      for (const axis of [0, 1]) {
+        const coords = view.projected.map(p => p[axis]);
+        expect(Math.min(...coords)).toBeGreaterThan(0);
+        expect(Math.max(...coords)).toBeLessThan(1);
+      }
+    }
+    await page.keyboard.up("Shift");
+    await expect.poll(() => pose(page)).toBe(0);
+    await expect(page.locator("#speedSelect")).toHaveValue("inspect");
+  }
+  await hold.hover();
+  await page.mouse.down();
+  await expect.poll(() => pose(page)).toBe(1);
+  await page.mouse.move(20, 300);
+  await page.mouse.up();
+  await expect.poll(() => pose(page)).toBe(0);
+  await page.keyboard.down("Shift");
+  await expect.poll(() => pose(page)).toBeGreaterThan(0);
+  await page.evaluate(() => window.__MT1!.presentation.setPose(0.41));
+  await page.keyboard.up("Shift");
+  await renderFrame(page);
+  expect(await pose(page)).toBe(0.41);
+  await expect(hold).toHaveAttribute("aria-pressed", "false");
+  await page.locator("#chaseBtn").click();
+  await expect(hold).toBeHidden();
+  expect((await apiState()).certificate).toEqual(initial.certificate);
+  expect(errors).toEqual([]);
+});
+
+test("paused viewer holds its last frame and wakes for orbit, pose, palette and body", async ({ page }) => {
+  await page.setViewportSize({ width: 880, height: 630 });
+  await ready(page);
+  const { engineUrl } = await viewerModuleUrls(page);
+  const frameId = () => page.evaluate(async url => {
+    const { Engine } = await import(url);
+    return Engine.LastCreatedScene.getFrameId() as number;
+  }, engineUrl);
+  const idle = async () => {
+    await expect.poll(async () => {
+      const before = await frameId();
+      await renderFrame(page);
+      await renderFrame(page);
+      return (await frameId()) - before;
+    }).toBe(0);
+  };
+  const wake = async (action: () => Promise<unknown>) => {
+    await idle();
+    const prior = await frameId();
+    await action();
+    await expect.poll(frameId).toBeGreaterThan(prior);
+  };
+  await wake(() => page.evaluate(() => window.__MT1!.presentation.setPose(0.68)));
+  await wake(() => page.locator("#bodyConceptBtn").click());
+  await wake(() => page.locator("#paletteSelect").selectOption("accepted"));
+  await wake(async () => {
+    await page.mouse.move(360, 310);
+    await page.mouse.down();
+    await page.mouse.move(406, 310, { steps: 3 });
+    await page.mouse.up();
+  });
+  await page.evaluate(() => window.__MT1!.presentation.fitCamera());
+  await idle();
+  expect(await pose(page)).toBe(0.68);
+});

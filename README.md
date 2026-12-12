@@ -26,6 +26,7 @@ Open **http://127.0.0.1:5185/** for the presentation viewer.
 - **Drag, right-drag, and scroll** to orbit, pan, and zoom.
 - Move the **machine slider** between **SPREAD** and **DRIVE**, or press **Space** to play/pause.
 - **Show** is the default playback speed (about four seconds). Choose **Inspect** for slower study or **Game** for a quick transformation; the slider stays direct.
+- Choose **Chase view** and hold **Shift** or **Hold to fold**. Release to spread. The rear camera keeps its distance so you can see the change in width. This gesture uses Game speed and leaves your normal playback setting alone.
 - Toggle **BODY ON / BODY OFF** to compare the presentation shell with the exposed mechanism.
 - Use the **section controls**, camera presets, and **INSPECT PICK** to look inside and identify parts.
 
@@ -35,7 +36,7 @@ Dragging the slider and playing the transformation don't run the full geometry c
 
 ## Where the project stands
 
-The current viewer combines the receiving shoulders from the FO1 study with a repaired solid body and the Hush Basin palette. Quarto is an **exposed-carrier vehicle**: visible hardware and open spaces are part of the design.
+The current viewer combines the receiving shoulders from the FO1 study with a repaired solid body and the Hush Basin palette. In WebGL 2, look for paired stripes on the outer leaves and a row of short marks near each root. Follow them through the fold, then try BODY OFF to see the mechanism. For the original lighting and grid, open the viewer with `?lighting=flat`. See the [Chase view notes](docs/QUARTO_SIGHTLINES.md) for the rendering checks. Quarto is an **exposed-carrier vehicle**: visible hardware and open spaces are part of the design.
 
 No new study is scheduled. The next change should answer a concrete need from gameplay or inspection. An unsuccessful stern study (SO1) is kept as a negative result, and a service-routing study (SR1) is parked. Possible future directions are in the [pause-and-return notes](docs/QUARTO_PAUSE_AND_RETURN.md).
 
