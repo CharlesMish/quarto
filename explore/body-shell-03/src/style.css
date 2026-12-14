@@ -22,6 +22,11 @@ body { background: #0a1117; color: var(--ink); }
   display: block; outline: none; touch-action: none; cursor: grab;
 }
 #view:active { cursor: grabbing; }
+/* The scene ends above the deck; fade its last 56px into the page so the floor grid doesn't stop on a hard line. */
+#view {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 56px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 56px), transparent);
+}
 #ui { position: fixed; inset: 0; pointer-events: none; }
 [hidden] { display: none !important; }
 button, input, select { font: inherit; }
