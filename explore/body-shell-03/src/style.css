@@ -23,6 +23,7 @@ body { background: #0a1117; color: var(--ink); }
 }
 #view:active { cursor: grabbing; }
 #ui { position: fixed; inset: 0; pointer-events: none; }
+#ui::before { content: ''; position: absolute; inset: 0 0 auto; height: 96px; background: linear-gradient(180deg, rgb(8 13 16 / 72%), transparent); }
 [hidden] { display: none !important; }
 button, input, select { font: inherit; }
 button, select {
