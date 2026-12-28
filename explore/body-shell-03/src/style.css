@@ -230,3 +230,21 @@ input[type="range"] { width: 100%; min-width: 0; height: 44px; margin: 0; accent
   .control-deck { padding-block: 4px; bottom: 6px; }
   .group-tabs { padding-top: 2px; }
 }
+
+/* curator 2026-12-28: machined chamfered plate around the Quarto monogram */
+.monogram {
+  width: 46px;
+  padding: 5px;
+  border: 1px solid rgba(129, 225, 210, 0.28);
+  border-radius: 6px;
+  background: rgba(16, 28, 37, 0.72);
+}
+.state-value {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 640px) {
+  .monogram {
+    width: 32px;
+    padding: 3px;
+  }
+}
